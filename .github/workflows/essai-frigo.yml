@@ -1,0 +1,35 @@
+# Essai de la branche « frigo » : compile, teste et joint les APK et les captures à l'exécution. Ne publie rien.
+name: Essai frigo
+on:
+  push:
+    branches: [frigo]
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Tests et APK
+        run: |
+          mkdir -p dist
+          ./gradlew --no-daemon :core:test :pilote:assembleRelease :app:assembleRelease
+          cp pilote/build/outputs/apk/release/pilote-release.apk dist/Camybrith-pilote-essai.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Camybrith-1.5.5-frigo-rapide.apk
+          ./gradlew --no-daemon -Pprudent=true :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk dist/Camybrith-1.5.5-frigo-prudente.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camybrith-frigo
+          path: dist
+      - name: Captures des écrans
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests '*CapturesFrigo*'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-frigo
+          path: app/build/captures
