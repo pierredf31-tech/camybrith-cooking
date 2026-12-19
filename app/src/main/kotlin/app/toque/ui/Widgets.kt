@@ -277,6 +277,57 @@ class TempRing(c: Context) : View(c) {
     }
 }
 
+/**
+ * Appui bref : le clic normal du bouton, y compris quand il vient de `performClick()` (accessibilité,
+ * molette). Appui maintenu 1 s : l'action se répète alors toutes les 80 ms tant que le bouton reste
+ * enfoncé, pour parcourir rapidement les longues durées ; le clic de relâchement est alors ignoré.
+ */
+fun accelerateOnHold(v: View, action: () -> Unit) {
+    var fast = false
+    // Appui maintenu : le clic déclenché au relâchement ne doit pas ajouter un pas de plus.
+    var swallowClick = false
+    val repeat = object : Runnable {
+        override fun run() {
+            if (!v.isPressed) { fast = false; return }
+            action()
+            v.postDelayed(this, 80)
+        }
+    }
+    val start = object : Runnable {
+        override fun run() {
+            if (!v.isPressed) return
+            fast = true
+            repeat.run()
+        }
+    }
+    // Le clic reste une vraie action de clic : c'est le maintien qui prend le relais.
+    v.tap { if (swallowClick) swallowClick = false else action() }
+    v.setOnTouchListener { view, e ->
+        when (e.action) {
+            MotionEvent.ACTION_DOWN -> {
+                fast = false
+                swallowClick = false
+                view.removeCallbacks(start)
+                view.removeCallbacks(repeat)
+                view.postDelayed(start, 1_000)
+            }
+            MotionEvent.ACTION_UP -> {
+                view.removeCallbacks(start)
+                view.removeCallbacks(repeat)
+                swallowClick = fast
+                fast = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                view.removeCallbacks(start)
+                view.removeCallbacks(repeat)
+                fast = false
+                swallowClick = false
+            }
+        }
+        false
+    }
+}
+
 /** Bouton « maintenir pour Turbo ». */
 class HoldButton(c: Context, label: String, private val onDown: () -> Unit, private val onUp: () -> Unit) : LinearLayout(c) {
     private val text: TextView
@@ -591,7 +642,9 @@ class RecipeCard(c: Context, private val photoHeight: Int) : LinearLayout(c) {
         bind(e, favorite, imageFile)
         clock.kind = if (missing.isEmpty()) Icon.Kind.CHECK else Icon.Kind.FRIDGE
         clock.color = if (missing.isEmpty()) Ui.OK else Ui.TEXT2
-        meta.text = if (missing.isEmpty()) tr("Tout y est") else tr("Manque : %s", missing.joinToString(", "))
+        // Deux lignes pour toutes : le libellé entier, ou plus de place pour ce qui manque, et des fiches de même hauteur.
+        Ui.ellipsize(meta, 2).setLines(2)
+        meta.text = if (missing.isEmpty()) tr("Tous les ingrédients sélectionnés") else tr("Manque : %s", missing.joinToString(", "))
         meta.setTextColor(if (missing.isEmpty()) Ui.OK else Ui.TEXT2)
         (meta.parent as View).visibility = VISIBLE
     }
@@ -603,6 +656,7 @@ class RecipeCard(c: Context, private val photoHeight: Int) : LinearLayout(c) {
         if (e.totalMinutes > 0) parts += Ui.minutes(e.totalMinutes)
         if (e.category.isNotBlank()) parts += e.category
         if (e.ratingCount > 0) parts += "★ " + String.format(I18n.locale, "%.1f", e.rating)
+        Ui.ellipsize(meta).setLines(1)
         meta.text = parts.joinToString(" · ")
         (meta.parent as View).visibility = if (parts.isEmpty()) GONE else VISIBLE
         star.visibility = if (favorite) VISIBLE else GONE
